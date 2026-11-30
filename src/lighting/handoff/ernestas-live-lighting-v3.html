@@ -1,0 +1,119 @@
+<!doctype html><html lang="lt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Enternet — WebGL Relighting V3</title><style>
+*{box-sizing:border-box}body{margin:0;background:#eaf0f7;color:#172e49;font:14px/1.5 system-ui,sans-serif}header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 24px;background:#fff;border-bottom:1px solid #d7e2ef}header strong{letter-spacing:.075em;font-size:13px}small,.muted{color:#64788f}main{display:grid;grid-template-columns:minmax(0,1fr) 270px;max-width:1700px;margin:0 auto;min-height:calc(100vh - 65px)}.work{padding:20px;min-width:0;display:flex;flex-direction:column;gap:12px;justify-content:center}.view{position:relative;display:grid;grid-template-columns:1fr;overflow:hidden;border-radius:12px;background:#aecdf2;border:1px solid #c3d5e9}canvas,img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain}canvas{touch-action:none;cursor:crosshair}.view.compare{grid-template-columns:1fr 1fr}.view.reference canvas{display:none}.view.live img{display:none}.view.compare img,.view.reference img{display:block}.view.compare canvas{border-right:2px solid white}.bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}button{padding:7px 12px;background:white;color:#26415f;border:1px solid #c9d7e6;border-radius:7px;font:inherit;cursor:pointer}button.active{background:#e0efff;border-color:#0080fe;color:#006bcf}aside{background:white;border-left:1px solid #d7e2ef;padding:23px 18px}h2{margin:0 0 4px;font-size:16px}label{display:flex;justify-content:space-between;gap:10px;margin:17px 0 3px;font-size:13px}input[type=range]{width:100%;accent-color:#0080fe;margin:0}output{color:#53718f;font-variant-numeric:tabular-nums}#status{font-size:12px}hr{border:0;border-top:1px solid #e1e8ef;margin:20px 0}@media(max-width:850px){main{grid-template-columns:1fr}.work{padding:10px}aside{border-left:0}.view.compare{grid-template-columns:1fr}}
+</style></head><body><header><div><strong>ENTERNET / LIGHT LAB</strong><div class="muted" style="font-size:11px">2.5D GPU relighting · V3</div></div><div id="status">Inicializuojama WebGL…</div></header><main><div class="work"><div class="bar"><button id="live" class="active">Live</button><button id="original">Originalas</button><button id="reference">Etalonas</button><button id="compare">Palyginti</button><button id="reset">Atkurti</button></div><div id="view" class="view live"><canvas id="cv" width="1560" height="1170" aria-label="Interaktyvus apšvietimas"></canvas><img id="ref" alt="AI apšvietimo etalonas" src="assets/reference.png"></div><small>Vilk pele ant kabineto – pasikeis saulės šviesos kritimas. Etalonas naudojamas tik palyginimo režime.</small></div><aside><h2>Apšvietimas</h2><small>Originalus PNG + fragment shader. Rankiniu būdu apibrėžti paviršiai.</small><div id="controls"></div><hr><small>Šviesa perskaičiuojama GPU pakeitus parametrus, be nuolatinės animacijos. Tai 2.5D, ne pilnas 3D ray tracing.</small></aside></main><script>
+const source='assets/ernestas-original.png';
+const cv=document.getElementById('cv'),status=document.getElementById('status'),view=document.getElementById('view');
+const gl=cv.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+const defaults={sun:100,lamp:100,ambient:100,shadow:100,reflection:100,warmth:100};let values={...defaults},shift=[0,0],raw=false,ready=false,mode='live';
+for(const [key,name] of Object.entries({sun:'Saulės šviesa',lamp:'Lempos švytėjimas',ambient:'Melsva aplinka',shadow:'Kontaktiniai šešėliai',reflection:'Atspindžiai',warmth:'Šviesos šiluma'})){let label=document.createElement('label');label.htmlFor=key;label.textContent=name;let out=document.createElement('output');out.id=key+'v';out.textContent='100%';label.append(out);let el=document.createElement('input');el.type='range';el.id=key;el.min=0;el.max=150;el.value=100;el.oninput=()=>{values[key]=+el.value;out.textContent=el.value+'%';raw=false;setMode(mode==='compare'?'compare':'live');};controls.append(label,el);}
+const vertex=`attribute vec2 a;varying vec2 uv;void main(){gl_Position=vec4(a,0.,1.);uv=vec2(a.x*.5+.5,.5-a.y*.5);}`;
+const fragment=`precision highp float;varying vec2 uv;uniform sampler2D uImg;uniform vec2 uShift;uniform float uSun,uLamp,uAmbient,uShadow,uReflection,uRaw,uWarmth;
+const vec2 A=vec2(21.,390.),B=vec2(376.,186.),C=vec2(650.,343.),D=vec2(302.,549.),T=vec2(21.,209.),U=vec2(376.,7.),V=vec2(302.,369.);
+float edge(vec2 p,vec2 a,vec2 b){vec2 e=b-a;return (e.x*(p.y-a.y)-e.y*(p.x-a.x))/length(e);}
+float quad(vec2 p,vec2 a,vec2 b,vec2 c,vec2 d){return smoothstep(-.7,1.2,min(min(edge(p,a,b),edge(p,b,c)),min(edge(p,c,d),edge(p,d,a))));}
+float seg(vec2 p,vec2 a,vec2 b){vec2 q=b-a;return length(p-a-q*clamp(dot(p-a,q)/dot(q,q),0.,1.));}
+float gauss(vec2 p,vec2 center,vec2 rad,float ang){vec2 d=p-center;float c=cos(ang),s=sin(ang);d=vec2(c*d.x+s*d.y,-s*d.x+c*d.y)/rad;return exp(-dot(d,d)*1.65);}
+vec4 sourceAt(vec2 p){vec2 t=p/vec2(650.,550.21);if(t.x<0.||t.x>1.||t.y<0.||t.y>1.)return vec4(0.);return texture2D(uImg,t);}
+float green(vec2 p){vec3 c=sourceAt(p).rgb;return smoothstep(.02,.10,c.g-c.b)*smoothstep(-.02,.04,c.g-c.r)*smoothstep(.15,.35,c.g);}
+vec3 screen(vec3 a,vec3 b){return 1.-(1.-a)*(1.-clamp(b,0.,1.));}
+float slat(vec2 p,vec2 center,vec2 r){vec2 d=p-center;float c=cos(.52),s=sin(.52);vec2 a=abs(vec2(c*d.x+s*d.y,-s*d.x+c*d.y))/r;float soft=(1.-smoothstep(.10,1.12,a.x))*(1.-smoothstep(.0,1.22,a.y));return .72*soft+.28*gauss(p,center,r*1.2,.52);}
+vec3 warm(vec3 v){return mix(vec3(dot(v,vec3(.299,.587,.114))),v,clamp(uWarmth,0.,1.5));}
+float glassGlow(vec2 p){float sum=0.;for(int i=0;i<4;i++){float f=float(i);vec2 origin=mix(T,V,.12+f*.24);sum+=gauss(p,origin+vec2(0.,37.+mod(f,2.)*16.),vec2(15.,23.),-.22)*.92;sum+=gauss(p,origin+vec2(5.,74.+mod(f,2.)*11.),vec2(15.,21.),-.22)*.78;sum+=gauss(p,origin+vec2(7.,131.),vec2(18.,24.),-.20)*.65;}return sum;}
+
+void main(){vec2 stage=uv*vec2(780.,585.);vec2 p=stage-vec2(56.,6.);vec4 tex=sourceAt(p);vec3 col=tex.rgb;
+// Surface masks in original image coordinates. Glass is in front of the floor and wall.
+float glass=quad(p,T,V,D,A);float floorM=quad(p,A,B,C,D)*(1.-glass);float wallM=quad(p,T,U,B,A)*(1.-glass);
+float cabinet=quad(p,vec2(207.,222.),vec2(323.,156.),vec2(359.,177.),vec2(237.,247.));cabinet=max(cabinet,quad(p,vec2(207.,222.),vec2(237.,239.),vec2(237.,302.),vec2(207.,285.)));cabinet=max(cabinet,quad(p,vec2(237.,239.),vec2(359.,177.),vec2(359.,232.),vec2(237.,302.)));
+float plant=green(p)*gauss(p,vec2(239.,218.),vec2(55.,75.),0.);float blue=smoothstep(.10,.30,col.b-col.r)*smoothstep(.12,.36,col.b-col.g);float lampObject=gauss(p,vec2(281.,168.),vec2(19.,17.),0.);float wallOnly=wallM*(1.-cabinet)*(1.-clamp(plant*1.8+blue*0.9+lampObject*.9,0.,1.));floorM*=1.-cabinet;
+// Blue studio environment, directional fill, radial softbox.
+float soft=gauss(stage,vec2(160.,130.),vec2(335.,238.),0.);float middle=gauss(stage,vec2(450.,285.),vec2(520.,160.),0.);vec3 bg=vec3(.535,.714,.914)+vec3(.245,.15,.065)*soft+vec3(.105,.08,.055)*middle;bg+=vec3(.105,.075,.045)*(1.-uv.x)*.75;
+// Contact shadow and falloff use the original footprint, not an oval beneath the image.
+float ds=min(seg(p-vec2(1.,3.),A,D),seg(p-vec2(1.,3.),D,C));float farS=min(seg(p-vec2(5.,9.),A,D),seg(p-vec2(5.,9.),D,C));float side=seg(p-vec2(4.,6.),B,C);float extShadow=.49*exp(-ds*ds/9.)+.28*exp(-farS*farS/330.)+.095*exp(-side*side/210.);bg=mix(bg,vec3(.17,.32,.49),clamp(extShadow*uShadow,0.,.82));
+// Reflected luminous window bands on the studio surface, emanating from the glass bottom edge.
+float along=clamp((p.x-A.x)/(D.x-A.x),0.,1.);float edgeY=mix(A.y,D.y,along);float gap=p.y-edgeY;float mirrorMask=smoothstep(0.,2.,gap)*(1.-smoothstep(8.,82.,gap))*smoothstep(A.x-9.,A.x+13.,p.x)*(1.-smoothstep(D.x-5.,D.x+15.,p.x));vec2 mp=vec2(p.x,edgeY-gap/.69);vec4 mt=sourceAt(mp);vec3 mr=vec3(0.);float ma=0.;for(int j=-1;j<=1;j++){for(int i=-1;i<=1;i++){vec4 ss=sourceAt(mp+vec2(float(i)*5.,float(j)*8.));mr+=ss.rgb*ss.a;ma+=ss.a;}}mr/=max(ma,.001);bg=mix(bg,mr,mirrorMask*clamp(uReflection*.21,0.,.36)*min(ma/9.,1.));float reflected=glassGlow(mp-uShift*.10)*mirrorMask;float reflectionAmount=clamp(reflected*.67*uReflection,0.,.85);bg=screen(bg,warm(vec3(1.,.76,.52))*reflectionAmount);bg=mix(bg,warm(vec3(1.,.87,.73)),reflectionAmount*.22);
+if(uRaw>.5){vec3 plain=vec3(.80,.88,.97);gl_FragColor=vec4(mix(plain,col,tex.a),1.);return;}
+// Normals are approximated by wall/floor/glass planes; response is evaluated in the fragment shader.
+vec3 N=normalize(mix(mix(vec3(0.,0.,1.),vec3(-.707,.707,0.),wallM),vec3(.707,.707,0.),glass));vec3 L=normalize(vec3(.7+uShift.x*.003,-.35+uShift.y*.003,1.));float nl=max(dot(N,L),0.);
+col*=1.-uAmbient*(.018+.028*wallOnly)*(1.-.25*nl);col=mix(col,col*vec3(.96,.98,1.035),wallOnly*.30*uAmbient);float wallShade=gauss(p,vec2(348.,122.),vec2(115.,155.),0.);col*=1.-wallOnly*wallShade*.10*uAmbient;col=screen(col,vec3(.09,.105,.16)*wallOnly*gauss(p,vec2(85.,175.),vec2(220.,180.),0.)*uAmbient);
+// Cabinet and wall contact occlusion (selectively masked).
+float contact=exp(-pow(seg(p,vec2(237.,303.),vec2(359.,233.))/5.5,2.));float penumbra=gauss(p,vec2(289.,283.),vec2(80.,14.),-.52);float baseShadow=exp(-pow(seg(p,A,B)/6.,2.));col*=1.-clamp(uShadow*floorM*(.49*contact+.22*penumbra+.23*baseShadow),0.,.6);
+float cabinetWall=gauss(p,vec2(222.,247.),vec2(23.,66.),-.1);col*=1.-wallOnly*clamp(cabinetWall*.38*uShadow,0.,.65);
+// Soft silhouette shadow sampled from green plant pixels, projected left of the plant.
+float ps=0.;for(int j=0;j<7;j++){for(int i=0;i<7;i++){ps+=green(p+vec2(27.+float(i-3)*2.4,-9.+float(j-3)*2.4));}}ps/=49.;ps*=gauss(p,vec2(218.,214.),vec2(45.,70.),0.);col*=1.-clamp(ps*.26*wallOnly*uShadow,0.,.6);
+// Warm light from lamp. Keep it concentrated on the wall and cabinet top.
+float halo=gauss(p,vec2(274.,165.),vec2(54.,60.),-.45);float wideHalo=gauss(p,vec2(270.,165.),vec2(86.,83.),-.45);col=screen(col,warm(vec3(1.,.52,.24))*clamp((halo*.64+wideHalo*.16)*wallOnly*uLamp,0.,.85));col=mix(col,col*mix(vec3(1.05),vec3(1.10,1.045,.90),clamp(uWarmth,0.,1.5)),clamp((halo*.72+wideHalo*.16)*wallOnly*uLamp,0.,.85));
+float deskGlow=gauss(p,vec2(285.,195.),vec2(33.,16.),-.52);col=screen(col,warm(vec3(1.,.64,.36))*deskGlow*cabinet*.40*uLamp);float pool=slat(p,vec2(281.,320.),vec2(60.,29.));col=screen(col,warm(vec3(1.,.62,.29))*pool*floorM*.59*uLamp);col+=warm(vec3(.09,.035,.005))*pool*floorM*uLamp;
+// Warm directional patches: multiple rectangular soft bands, following the isometric floor plane.
+vec2 q=p-uShift;float patches=0.;patches+=slat(q,vec2(456.,268.),vec2(48.,16.))*.77;patches+=slat(q,vec2(485.,303.),vec2(55.,17.));patches+=slat(q,vec2(510.,334.),vec2(50.,15.))*.60;patches+=slat(q,vec2(437.,363.),vec2(56.,20.))*.83;patches+=slat(q,vec2(597.,337.),vec2(46.,16.))*.89;patches+=slat(q,vec2(328.,348.),vec2(40.,17.))*.24;
+float hot=clamp(patches*floorM*uSun,0.,1.30);col=screen(col,warm(vec3(1.,.69,.37))*hot*.81);col+=warm(vec3(.13,.06,.012))*hot;
+// Vertical highlights on the glass. UV is the actual projected facade plane, not the floor.
+float glint=glass*clamp(glassGlow(p-uShift*.10)*uReflection,0.,1.15);col=screen(col,warm(vec3(1.,.76,.54))*glint*.81);col=mix(col,col*mix(vec3(1.02),vec3(1.09,1.025,.94),clamp(uWarmth,0.,1.5)),glint*.3);
+// Composite against the studio background. Texture pixels are never displaced.
+gl_FragColor=vec4(mix(bg,clamp(col,0.,1.),tex.a),1.);
+}`;
+// CPU fragment fallback: identical source image and surface coordinate system.
+// Recomputes the lighting per pixel, rather than displaying a baked relit image.
+let cpuCanvas, cpuReady=false, maps, srcPixels, dst, ctx2;
+function startCPU(reason){
+ cpuCanvas=document.createElement('canvas');cpuCanvas.id='cv-cpu';cpuCanvas.width=1170;cpuCanvas.height=878;cpuCanvas.setAttribute('aria-label','Gyvas 2.5D apšvietimas');cv.replaceWith(cpuCanvas);ctx2=cpuCanvas.getContext('2d');
+ if(!ctx2){status.textContent='Nepasiekiamas Canvas';return;}
+ const im=new Image();im.onload=()=>{try{prepareCPU(im);cpuReady=true;status.textContent='2.5D · CPU atsarginis režimas';draw();}catch(e){status.textContent=e.message;console.error(e)}};im.src=source;
+ cpuCanvas.onpointerdown=e=>{cpuCanvas.setPointerCapture(e.pointerId);cpuMove(e)};cpuCanvas.onpointermove=e=>{if(e.buttons)cpuMove(e)};
+ function cpuMove(e){let b=cpuCanvas.getBoundingClientRect();shift=[((e.clientX-b.left)/b.width-.62)*180,((e.clientY-b.top)/b.height-.57)*125];if(mode==='original')setMode('live');draw();}
+}
+function clamp(x,a=0,b=1){return Math.max(a,Math.min(b,x));}
+function sm(a,b,x){let t=clamp((x-a)/(b-a));return t*t*(3-2*t);}
+function prepareCPU(im){
+ const w=cpuCanvas.width,h=cpuCanvas.height,n=w*h;let temp=document.createElement('canvas');temp.width=w;temp.height=h;let c=temp.getContext('2d',{willReadFrequently:true});c.drawImage(im,56*w/780,6*h/585,650*w/780,550.21*h/585);srcPixels=c.getImageData(0,0,w,h).data;dst=ctx2.createImageData(w,h);
+ const A=[21,390],B=[376,186],C=[650,343],D=[302,549],T=[21,209],U=[376,7],V=[302,369];
+ function ed(x,y,a,b){let dx=b[0]-a[0],dy=b[1]-a[1];return (dx*(y-a[1])-dy*(x-a[0]))/Math.hypot(dx,dy);}
+ function quad(x,y,a,b,c,d){return sm(-.7,1.2,Math.min(ed(x,y,a,b),ed(x,y,b,c),ed(x,y,c,d),ed(x,y,d,a)));}
+ function seg(x,y,a,b){let dx=b[0]-a[0],dy=b[1]-a[1];let t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy));return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);}
+ const G=(x,y,cx,cy,rx,ry,ang=0)=>{let dx=x-cx,dy=y-cy,co=Math.cos(ang),si=Math.sin(ang),a=(co*dx+si*dy)/rx,b=(-si*dx+co*dy)/ry;return Math.exp(-1.65*(a*a+b*b));};
+ function green(x,y){let ix=Math.round((x+56)*w/780),iy=Math.round((y+6)*h/585);if(ix<0||ix>=w||iy<0||iy>=h)return 0;let i=(iy*w+ix)*4,r=srcPixels[i]/255,g=srcPixels[i+1]/255,b=srcPixels[i+2]/255;return sm(.02,.10,g-b)*sm(-.02,.04,g-r)*sm(.15,.35,g);}
+ function glassGlow(x,y){let sum=0;for(let j=0;j<4;j++){let f=.12+j*.24,lx=T[0]+f*(V[0]-T[0]),ly=T[1]+f*(V[1]-T[1]);sum+=G(x,y,lx,ly+37+(j%2)*16,15,23,-.22)*.92+G(x,y,lx+5,ly+74+(j%2)*11,15,21,-.22)*.78+G(x,y,lx+7,ly+131,18,24,-.20)*.65;}return sum;}
+ function sample(x,y){let ix=Math.round((x+56)*w/780-.5),iy=Math.round((y+6)*h/585-.5);if(ix<0||ix>=w||iy<0||iy>=h)return [0,0,0,0];let i=(iy*w+ix)*4;return [srcPixels[i]/255,srcPixels[i+1]/255,srcPixels[i+2]/255,srcPixels[i+3]/255];}
+ const keys=['bgR','bgG','bgB','wall','floor','glass','ext','refl','mirror','mr','mg','mb','wallShade','floorShadow','wallShadow','halo','desk','pool','glint'];maps=Object.fromEntries(keys.map(k=>[k,new Float32Array(n)]));
+ for(let iy=0,k=0;iy<h;iy++){let sy=(iy+.5)*585/h,y=sy-6;for(let ix=0;ix<w;ix++,k++){let sx=(ix+.5)*780/w,x=sx-56;let i=k*4,r=srcPixels[i]/255,g=srcPixels[i+1]/255,b=srcPixels[i+2]/255;
+  let glass=quad(x,y,T,V,D,A),floor=quad(x,y,A,B,C,D)*(1-glass),wall=quad(x,y,T,U,B,A)*(1-glass);
+  let cabinet=Math.max(quad(x,y,[207,222],[323,156],[359,177],[237,247]),quad(x,y,[207,222],[237,239],[237,302],[207,285]),quad(x,y,[237,239],[359,177],[359,232],[237,302]));
+  let plant=green(x,y)*G(x,y,239,218,55,75),blue=sm(.1,.3,b-r)*sm(.12,.36,b-g),lamp=G(x,y,281,168,19,17);wall*= (1-cabinet)*(1-clamp(plant*1.8+blue*.9+lamp*.9));floor*=1-cabinet;maps.wall[k]=wall;maps.floor[k]=floor;maps.glass[k]=glass;
+  let soft=G(sx,sy,160,130,335,238),mid=G(sx,sy,450,285,520,160),left=(1-sx/780)*.75;maps.bgR[k]=.535+.245*soft+.105*mid+.105*left;maps.bgG[k]=.714+.15*soft+.08*mid+.075*left;maps.bgB[k]=.914+.065*soft+.055*mid+.045*left;
+  let ds=Math.min(seg(x-1,y-3,A,D),seg(x-1,y-3,D,C)),far=Math.min(seg(x-5,y-9,A,D),seg(x-5,y-9,D,C)),side=seg(x-4,y-6,B,C);maps.ext[k]=.49*Math.exp(-ds*ds/9)+.28*Math.exp(-far*far/330)+.095*Math.exp(-side*side/210);
+  let along=clamp((x-A[0])/(D[0]-A[0])),edgeY=A[1]+along*(D[1]-A[1]),gap=y-edgeY,mask=sm(0,2,gap)*(1-sm(8,82,gap))*sm(A[0]-9,A[0]+13,x)*(1-sm(D[0]-5,D[0]+15,x));let my=edgeY-gap/.69;maps.refl[k]=mask*glassGlow(x,my);maps.glint[k]=glassGlow(x,y)*glass;
+  if(mask>.0001){let ar=0,ag=0,ab=0,aa=0;for(let j=-1;j<=1;j++)for(let l=-1;l<=1;l++){let [rr,gg,bb,al]=sample(x+l*5,my+j*8);ar+=rr*al;ag+=gg*al;ab+=bb*al;aa+=al;}if(aa>0){maps.mr[k]=ar/aa;maps.mg[k]=ag/aa;maps.mb[k]=ab/aa;maps.mirror[k]=mask*Math.min(aa/9,1);}}
+  if(srcPixels[i+3]>0){maps.wallShade[k]=G(x,y,348,122,115,155)*wall;let contact=Math.exp(-Math.pow(seg(x,y,[237,303],[359,233])/5.5,2)),pen=G(x,y,289,283,80,14,-.52),base=Math.exp(-Math.pow(seg(x,y,A,B)/6,2));maps.floorShadow[k]=floor*(.49*contact+.22*pen+.23*base);let ps=0;if(wall>0&&x>155&&x<280&&y>145&&y<315){for(let j=-3;j<=3;j++)for(let l=-3;l<=3;l++)ps+=green(x+27+l*2.4,y-9+j*2.4);ps=ps/49*G(x,y,218,214,45,70);}maps.wallShadow[k]=wall*(.38*G(x,y,222,247,23,66,-.1)+.26*ps);maps.halo[k]=wall*(.64*G(x,y,274,165,54,60,-.45)+.16*G(x,y,270,165,86,83,-.45));maps.desk[k]=G(x,y,285,195,33,16,-.52)*cabinet;maps.pool[k]=G(x,y,281,320,60,29,.52)*floor;}
+ }}
+}
+let queued=false;function drawCPU(){if(!cpuReady||queued)return;queued=true;requestAnimationFrame(()=>{queued=false;renderCPU()});}
+function renderCPU(){
+ const w=cpuCanvas.width,h=cpuCanvas.height,n=w*h,sun=values.sun/100,lamp=values.lamp/100,ambient=values.ambient/100,shadow=values.shadow/100,reflection=values.reflection/100,warmth=values.warmth/100;const out=dst.data,src=srcPixels,M=maps;const Lx=.7+shift[0]*.003,Ly=-.35+shift[1]*.003,ln=Math.hypot(Lx,Ly,1);
+ let spots=[[456,268,48,16,.77],[485,303,55,17,1],[510,334,50,15,.60],[437,363,56,20,.83],[597,337,46,16,.89],[328,348,40,17,.24]].map(([x,y,rx,ry,z])=>[x+shift[0],y+shift[1],1/rx,1/ry,z]);const co=Math.cos(.52),si=Math.sin(.52);
+ function scr(a,b){return 1-(1-a)*(1-clamp(b));}
+ function warm(r,g,b){const l=.299*r+.587*g+.114*b;return [l+(r-l)*warmth,l+(g-l)*warmth,l+(b-l)*warmth];}
+ const wref=warm(1,.76,.52), wref2=warm(1,.87,.73), whalo=warm(1,.52,.24), wdesk=warm(1,.64,.36), wpool=warm(1,.62,.29), apool=warm(.09,.035,.005), wsun=warm(1,.69,.37), asun=warm(.13,.06,.012), wglass=warm(1,.76,.54);
+ for(let iy=0,k=0;iy<h;iy++){let y=(iy+.5)*585/h-6;for(let ix=0;ix<w;ix++,k++){let x=(ix+.5)*780/w-56,i=k*4,alpha=src[i+3]/255,r=src[i]/255,g=src[i+1]/255,b=src[i+2]/255;
+  let br=M.bgR[k],bg=M.bgG[k],bb=M.bgB[k];
+  if(raw){br=.80;bg=.88;bb=.97;}else{
+   let sh=clamp(M.ext[k]*shadow,0,.82);br+=(.17-br)*sh;bg+=(.32-bg)*sh;bb+=(.49-bb)*sh;let mir=M.mirror[k]*clamp(reflection*.21,0,.36);br+=(M.mr[k]-br)*mir;bg+=(M.mg[k]-bg)*mir;bb+=(M.mb[k]-bb)*mir;let ref=clamp(M.refl[k]*reflection*.67,0,.85);br=scr(br,wref[0]*ref);bg=scr(bg,wref[1]*ref);bb=scr(bb,wref[2]*ref);br+=(wref2[0]-br)*ref*.22;bg+=(wref2[1]-bg)*ref*.22;bb+=(wref2[2]-bb)*ref*.22;
+   if(alpha>0){let wall=M.wall[k],floor=M.floor[k],glass=M.glass[k],nx=(-.707*wall)*(1-glass)+.707*glass,ny=.707*wall*(1-glass)+.707*glass,nz=(1-wall)*(1-glass);let nl=Math.max(0,(nx*Lx+ny*Ly+nz)/(Math.hypot(nx,ny,nz)*ln||1));let f=1-ambient*(.018+.028*wall)*(1-.25*nl);r*=f;g*=f;b*=f;let wc=wall*.30*ambient;r*=1-.04*wc;g*=1-.02*wc;b*=1+.035*wc;let ws=1-M.wallShade[k]*.10*ambient;r*=ws;g*=ws;b*=ws;let soft=wall*Math.exp(-1.65*(((x-85)/220)**2+((y-175)/180)**2))*ambient;r=scr(r,.09*soft);g=scr(g,.105*soft);b=scr(b,.16*soft);let sha=1-clamp((M.floorShadow[k]+M.wallShadow[k])*shadow,0,.68);r*=sha;g*=sha;b*=sha;
+    let halo=clamp(M.halo[k]*lamp,0,.85);r=scr(r,whalo[0]*halo);g=scr(g,whalo[1]*halo);b=scr(b,whalo[2]*halo);r*=1+(.05+.05*warmth)*halo;g*=1+(.05-.005*warmth)*halo;b*=1+(.05-.15*warmth)*halo;
+    let desk=M.desk[k]*lamp*.40;r=scr(r,wdesk[0]*desk);g=scr(g,wdesk[1]*desk);b=scr(b,wdesk[2]*desk);
+    let pool=M.pool[k]*lamp;r=scr(r,pool*.59*wpool[0])+apool[0]*pool;g=scr(g,pool*.59*wpool[1])+apool[1]*pool;b=scr(b,pool*.59*wpool[2])+apool[2]*pool;
+    if(floor>.001&&sun>0){let patches=0;for(let j=0;j<spots.length;j++){let a=spots[j],dx=x-a[0],dy=y-a[1];let u=(co*dx+si*dy)*a[2],v=(-si*dx+co*dy)*a[3];patches+=(.72*(1-sm(.10,1.12,Math.abs(u)))*(1-sm(0,1.22,Math.abs(v)))+.28*Math.exp(-1.65*(u*u+v*v)/1.44))*a[4];}let hot=clamp(patches*floor*sun,0,1.30);r=scr(r,hot*.81*wsun[0])+asun[0]*hot;g=scr(g,hot*.81*wsun[1])+asun[1]*hot;b=scr(b,hot*.81*wsun[2])+asun[2]*hot;}
+    let glint=clamp(M.glint[k]*reflection,0,1.15);r=scr(r,.81*wglass[0]*glint);g=scr(g,.81*wglass[1]*glint);b=scr(b,.81*wglass[2]*glint);let hl=glint*.3;r*=1+(.02+.07*warmth)*hl;g*=1+(.02+.005*warmth)*hl;b*=1+(.02-.08*warmth)*hl;
+   }
+  }
+  out[i]=(br*(1-alpha)+clamp(r)*alpha)*255;out[i+1]=(bg*(1-alpha)+clamp(g)*alpha)*255;out[i+2]=(bb*(1-alpha)+clamp(b)*alpha)*255;out[i+3]=255;
+ }}ctx2.putImageData(dst,0,0);
+}
+
+let program,loc,tex;
+function compile(type,src){let sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
+function draw(){if(cpuReady){drawCPU();return;}if(!ready)return;gl.viewport(0,0,cv.width,cv.height);gl.useProgram(program);gl.uniform2fv(loc.uShift,shift);gl.uniform1f(loc.uRaw,raw?1:0);for(const [k,v] of Object.entries(values))gl.uniform1f(loc['u'+k[0].toUpperCase()+k.slice(1)],v/100);gl.drawArrays(gl.TRIANGLES,0,6);}
+function setMode(m){mode=m;view.className='view '+(m==='original'?'live':m);raw=m==='original';for(const id of ['live','original','reference','compare'])document.getElementById(id).classList.toggle('active',id===m);draw();}
+for(const id of ['live','original','reference','compare'])document.getElementById(id).onclick=()=>setMode(id);
+reset.onclick=()=>{values={...defaults};shift=[0,0];for(let k of Object.keys(values)){document.getElementById(k).value=values[k];document.getElementById(k+'v').textContent=values[k]+'%';}setMode('live');};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);move(e)};cv.onpointermove=e=>{if(e.buttons)move(e)};function move(e){let b=cv.getBoundingClientRect();shift=[((e.clientX-b.left)/b.width-.62)*180,((e.clientY-b.top)/b.height-.57)*125];if(mode==='original')setMode('live');draw();}
+try{if(!gl)throw Error('WebGL nepasiekiamas.');program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));gl.useProgram(program);let buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);let a=gl.getAttribLocation(program,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);loc={};for(const k of ['uImg','uShift','uRaw','uSun','uLamp','uAmbient','uShadow','uReflection','uWarmth'])loc[k]=gl.getUniformLocation(program,k);tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.uniform1i(loc.uImg,0);const im=new Image();im.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);ready=true;status.textContent='WebGL · aktyvus';draw();};im.onerror=()=>{status.textContent='Nepavyko įkelti PNG';};im.src=source;}catch(e){startCPU(e.message);}
+</script></body></html>

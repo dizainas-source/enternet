@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { OfficeMaster } from './OfficeMaster';
+import { ServicesMenu } from './ServicesMenu';
 
 const asset = (name) => `${import.meta.env.BASE_URL}assets/${name}`;
 
@@ -9,6 +10,17 @@ function App() {
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [itProgress, setItProgress] = useState(0);
+  const [servicesOpen, setServicesOpen] = useState(false);
+  const headerRef = useRef(null);
+  const servicesButtonRef = useRef(null);
+  useEffect(() => {
+    if (!servicesOpen) return;
+    const dismiss = (event) => { if (!headerRef.current?.contains(event.target)) setServicesOpen(false); };
+    const onKeyDown = (event) => { if (event.key === 'Escape') { setServicesOpen(false); servicesButtonRef.current?.focus(); } };
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', onKeyDown);
+    return () => { document.removeEventListener('pointerdown', dismiss); document.removeEventListener('keydown', onKeyDown); };
+  }, [servicesOpen]);
   useEffect(() => {
     const updateScrollProgress = () => {
       setScrollProgress(Math.min(window.scrollY / 820, 1));
@@ -39,13 +51,14 @@ function App() {
   const officeStyle = { '--scroll-progress': scrollProgress, '--it-progress': itProgress };
 
   return <main className="page-shell">
-    <header className="site-header">
+    <header className="site-header" ref={headerRef}>
       <a className="brand" href="#top" aria-label="Enternet — pradžia"><img src={`${import.meta.env.BASE_URL}assets/enternet-logo.svg`} alt="Enternet" /></a>
       <nav aria-label="Pagrindinė navigacija">
-        <button className="services-button" type="button"><img src={asset('nav-services-icon.svg')} alt="" />Paslaugos</button>
+        <button className="services-button" ref={servicesButtonRef} type="button" aria-expanded={servicesOpen} aria-controls="services-menu" onClick={() => setServicesOpen(open => !open)}><img src={asset('nav-services-icon.svg')} alt="" />Paslaugos</button>
         <div className="nav-links"><button className="nav-link" type="button">Ką sprendžiame</button><button className="nav-link" type="button">Projektai</button><button className="nav-link" type="button">Komanda</button><button className="nav-link" type="button">Įžvalgos</button><button className="nav-link" type="button">Kontaktai</button></div>
         <button className="contact-button" type="button"><img src={asset('nav-phone.svg')} alt="" />Susisiekti</button>
       </nav>
+      <ServicesMenu open={servicesOpen} onClose={() => setServicesOpen(false)} />
     </header>
 
     <section className="hero" id="top" style={{ '--hero-background': `url("${asset('hero-background.svg')}")` }}>

@@ -1,5 +1,7 @@
 import './office-master.css';
+import { Fragment } from 'react';
 import { RoomLighting } from './RoomLighting';
+import { SeoWallLighting } from './SeoWallLighting';
 
 const asset = (name) => `${import.meta.env.BASE_URL}assets/office-layers/${name}.png`;
 // Figma 6328:458: rooms use local raster assets only; the room wrappers retain
@@ -34,12 +36,13 @@ function Cabinet({ image, frame, roomSize, options }) {
 function Layer({ type, image, frame, roomSize, options }) {
   if (type === 'cabinet') return <Cabinet image={image} frame={frame} roomSize={roomSize} options={options} />;
   if (type === 'item') return <FigmaItem image={image} frame={frame} roomSize={roomSize} options={options} />;
+  if (image === 'd07e5') return <div className="office-layer office-layer--wall office-layer--lit-wall" data-layer="wall" style={percentFrame(frame, roomSize[0], roomSize[1])}><img src={asset(image)} alt="" draggable="false" /><SeoWallLighting /></div>;
   if (options?.crop) return <div className={`office-layer office-layer--${type} office-layer--cropped`} data-layer={type} style={percentFrame(frame, roomSize[0], roomSize[1])}>
     <img src={asset(image)} alt="" draggable="false" style={options.crop} />
   </div>;
   return <img className={`office-layer office-layer--${type}`} data-layer={type} data-testid={type === 'composite' ? `office-artwork-${image.replace('room-', '')}` : undefined} src={asset(image)} alt="" draggable="false" style={percentFrame(frame, roomSize[0], roomSize[1])} />;
 }
-function Room({ room, selectedId, onSelect }) { const [id,name,box,layers,nodeId] = room; return <button type="button" className={`office-room ${selectedId === id ? 'is-selected' : ''}`} data-testid={`office-room-${id}`} data-node-id={nodeId} data-room={id} aria-label={`${name}. Iškelti kabinetą`} onClick={() => onSelect(id)} style={percentFrame(box, 5732, 3731)}>{layers.map(([type,image,frame,options], i) => <Layer key={`${image}-${i}`} type={type} image={image} frame={frame} roomSize={[box[2],box[3]]} options={options} />)}{id === 'ernestas' && <RoomLighting />}<span className="office-room__hit" aria-hidden="true" /></button>; }
+function Room({ room, selectedId, onSelect }) { const [id,name,box,layers,nodeId] = room; return <button type="button" className={`office-room ${selectedId === id ? 'is-selected' : ''}`} data-testid={`office-room-${id}`} data-node-id={nodeId} data-room={id} aria-label={`${name}. Iškelti kabinetą`} onClick={() => onSelect(id)} style={percentFrame(box, 5732, 3731)}>{layers.map(([type,image,frame,options], i) => <Fragment key={`${image}-${i}`}><Layer type={type} image={image} frame={frame} roomSize={[box[2],box[3]]} options={options} />{id === 'seo' && i === 1 && <RoomLighting room={id} roomLayers={layers} roomSize={[box[2],box[3]]} />}</Fragment>)}{id === 'ernestas' && <RoomLighting room={id} roomLayers={layers} roomSize={[box[2],box[3]]} />}<span className="office-room__hit" aria-hidden="true" /></button>; }
 function StaticLayer({ name, frame, className = '' }) { return <img className={`office-static ${className}`} src={asset(name)} alt="" draggable="false" style={percentFrame(frame, 5732, 3731)} />; }
 // Separate React component boundaries mirror the named Figma room components.
 const VirtuveRoom = (props) => <Room room={rooms[0]} {...props} />;

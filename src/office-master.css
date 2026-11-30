@@ -1,7 +1,4 @@
 .office-master { position:relative; width:100%; aspect-ratio:5732 / 3731; isolation:isolate; }
-.office-master::after { content:""; position:absolute; inset:0; z-index:5; background:var(--ground); opacity:0; pointer-events:none; transition:opacity .3s ease; }
-.office-master:has(.office-room.is-selected)::after { opacity:calc(.2 * (1 - var(--it-progress))); }
-.office-master:has(.office-room.is-selected):has(.office-room:not(.is-selected):hover)::after { opacity:0; }
 .office-room,.office-static,.office-layer { position:absolute; display:block; max-width:none; border:0; padding:0; }
 .office-static { pointer-events:none; }
 .office-room { background:transparent; cursor:pointer; pointer-events:none; transform-origin:center bottom; transition:transform .58s cubic-bezier(.22,.8,.2,1),filter .3s ease; }
@@ -10,6 +7,13 @@
 [data-room="ads"] .office-room__hit { inset:45% 15% 15% 50%; }
 [data-room="egidijus"] .office-layer[src$="d07e5.png"] { transition:opacity .3s ease; }
 [data-room="egidijus"].is-selected .office-layer[src$="d07e5.png"] { opacity:0; }
+[data-room="egidijus"] .office-layer--lit-wall { transform-origin:97.57% 146.18%; transition:opacity .3s ease,transform .58s cubic-bezier(.22,.8,.2,1); }
+[data-room="egidijus"].is-selected .office-layer--lit-wall { opacity:0; }
+.office-master:has([data-room="seo"].is-selected) [data-room="egidijus"] .office-layer--lit-wall { transform:translateY(-19.44%) scale(1.27); }
+.office-layer--lit-wall img,.office-wall-lighting { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.office-wall-lighting { pointer-events:none; opacity:0; }
+.office-wall-lighting[data-active="true"] { opacity:1; }
+.office-layer--lit-wall:has(.office-wall-lighting[data-active="true"]) img { visibility:hidden; }
 [data-room="secret"] .office-layer[src$="4b6aa.png"], [data-room="secret"] .office-layer[src$="9a14f.png"] { transition:opacity .3s ease; }
 [data-room="secret"].is-selected .office-layer[src$="4b6aa.png"], [data-room="secret"].is-selected .office-layer[src$="9a14f.png"] { opacity:0; }
 [data-room="serveris"] .office-layer--glass, [data-room="posedziu"] .office-layer--glass { transition:opacity .3s ease; }
