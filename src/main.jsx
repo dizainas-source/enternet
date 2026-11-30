@@ -50,7 +50,7 @@ function App() {
 
   const officeStyle = { '--scroll-progress': scrollProgress, '--it-progress': itProgress };
 
-  return <main className="page-shell">
+  return <main className="page-shell" style={officeStyle}>
     <header className="site-header" ref={headerRef}>
       <a className="brand" href="#top" aria-label="Enternet — pradžia"><img src={`${import.meta.env.BASE_URL}assets/enternet-logo.svg`} alt="Enternet" /></a>
       <nav aria-label="Pagrindinė navigacija">
@@ -70,7 +70,7 @@ function App() {
         </div>
       </div>
       <div className="office-wrap">
-        <div className="office" style={officeStyle} aria-label="Interaktyvus Enternet biuro planas">
+        <div className="office" aria-label="Interaktyvus Enternet biuro planas">
           <OfficeMaster selectedId={selectedRoom} onSelect={setSelectedRoom} itProgress={itProgress} />
           <aside className={`office-story ${itProgress >= .9 ? 'office-story--visible' : ''}`} aria-hidden={itProgress < .9}>
             <span className="office-story__eyebrow">Paslaugos / IT</span>

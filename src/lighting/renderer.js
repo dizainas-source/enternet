@@ -9,6 +9,9 @@ export const officeLighting = Object.freeze({
   shadow: 1,
   reflection: 1,
   warmth: 1,
+  contrast: 1,
+  saturation: 1,
+  tint: Object.freeze([1, 1, 1]), // RGB multipliers applied after lighting.
 });
 
 // Each room can override any global control independently.
@@ -20,7 +23,7 @@ export const roomLightingOverrides = {
 
 export const officeLightingFragment = fragment;
 
-export function createOfficeLightingRenderer(gl, fragmentSource, textures, room) {
+export function createOfficeLightingRenderer(gl, fragmentSource, textures, room, geometry = {}) {
   const shaders = [];
   const textureHandles = [];
   let program;
@@ -42,7 +45,19 @@ export function createOfficeLightingRenderer(gl, fragmentSource, textures, room)
     }
     program = gl.createProgram();
     gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentSource));
+    const gradedFragment = `#define main renderLighting
+${fragmentSource}
+#undef main
+uniform float uContrast, uSaturation;
+uniform vec3 uTint;
+void main() {
+  renderLighting();
+  vec3 color = gl_FragColor.rgb * uTint;
+  float luminance = dot(color, vec3(.2126, .7152, .0722));
+  color = mix(vec3(luminance), color, uSaturation);
+  gl_FragColor.rgb = clamp((color - .5) * uContrast + .5, 0., 1.);
+}`;
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, gradedFragment));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
@@ -64,11 +79,18 @@ export function createOfficeLightingRenderer(gl, fragmentSource, textures, room)
     });
     const controls = { ...officeLighting, ...roomLightingOverrides[room] };
     for (const [key, value] of Object.entries(controls)) {
-      gl.uniform1f(gl.getUniformLocation(program, `u${key[0].toUpperCase()}${key.slice(1)}`), value);
+      const location = gl.getUniformLocation(program, `u${key[0].toUpperCase()}${key.slice(1)}`);
+      if (key === 'tint') gl.uniform3fv(location, value);
+      else gl.uniform1f(location, value);
     }
     for (const name of ['uVisible', 'uAtt', 'uHome']) gl.uniform1f(gl.getUniformLocation(program, name), 1);
     for (const name of ['uRaw', 'uDepth']) gl.uniform1f(gl.getUniformLocation(program, name), 0);
     for (const name of ['uShift', 'uObj', 'uWallObj']) gl.uniform2f(gl.getUniformLocation(program, name), 0, 0);
+    for (const [name, value] of Object.entries(geometry)) {
+      const location = gl.getUniformLocation(program, name);
+      if (Array.isArray(value)) gl.uniform4fv(location, value);
+      else gl.uniform1f(location, value);
+    }
     gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     return { dispose };
