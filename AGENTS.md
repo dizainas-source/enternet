@@ -29,6 +29,8 @@ For interactive Figma components, transform and control the actual component wra
 
 If the requested hierarchy has not yet been completely implemented, say only that it is incomplete. Do not report an interaction as working based solely on state changes, CSS classes, a successful build, or a partial DevTools assertion. Completion requires: the complete requested hierarchy, every requested behavior, and Chrome DevTools validation of both visual output and interaction.
 
+For Figma-derived work, follow the source and verification stages in [IMPLEMENTATION_PIPELINE.md](IMPLEMENTATION_PIPELINE.md) before changing assets or code.
+
 ## Figma-to-HTML visual-fidelity loop
 
 For any UI sourced from Figma, Figma MCP is the source of truth and Chrome DevTools MCP is the source of truth for the rendered implementation.

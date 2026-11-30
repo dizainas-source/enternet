@@ -8,15 +8,18 @@
 .office-room__hit { position:absolute; display:block; inset:43% 22% 13% 22%; pointer-events:auto; cursor:pointer; }
 [data-room="posedziu"] .office-room__hit { inset:40% 12% 40% 48%; }
 [data-room="ads"] .office-room__hit { inset:45% 15% 15% 50%; }
-[data-room="egidijus"] .office-layer[src$="9f66a.png"] { transition:opacity .3s ease; }
-[data-room="egidijus"].is-selected .office-layer[src$="9f66a.png"] { opacity:0; }
-[data-room="secret"] .office-layer[src$="92560.png"], [data-room="secret"] .office-layer[src$="434ed.png"] { transition:opacity .3s ease; }
-[data-room="secret"].is-selected .office-layer[src$="92560.png"], [data-room="secret"].is-selected .office-layer[src$="434ed.png"] { opacity:0; }
+[data-room="egidijus"] .office-layer[src$="d07e5.png"] { transition:opacity .3s ease; }
+[data-room="egidijus"].is-selected .office-layer[src$="d07e5.png"] { opacity:0; }
+[data-room="secret"] .office-layer[src$="4b6aa.png"], [data-room="secret"] .office-layer[src$="9a14f.png"] { transition:opacity .3s ease; }
+[data-room="secret"].is-selected .office-layer[src$="4b6aa.png"], [data-room="secret"].is-selected .office-layer[src$="9a14f.png"] { opacity:0; }
 [data-room="serveris"] .office-layer--glass, [data-room="posedziu"] .office-layer--glass { transition:opacity .3s ease; }
 [data-room="serveris"].is-selected .office-layer--glass, [data-room="posedziu"].is-selected .office-layer--glass { opacity:0; }
 .office-room:hover:not(.is-selected) { transform:translateY(-2%); }
 .office-room.is-selected { transform:translateY(-16%) scale(1.27); filter:drop-shadow(0 26px 25px rgb(0 50 99 / .32)); z-index:10; }
 .office-layer { pointer-events:none; object-fit:fill; }.office-room:focus-visible { outline:3px solid #0080fe; outline-offset:8px; z-index:11; }
+.office-room__lighting { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.office-layer--cabinet,.office-layer--item { overflow:visible; }
+.office-layer--cabinet img,.office-layer--item img { display:block; width:100%; height:100%; max-width:none; pointer-events:none; }
 .office-layer--trim { overflow:hidden; }.office-layer--trim img { position:absolute; left:0; top:0; display:block; max-width:none; }
 .office-front,.office-front__glass,.office-front__child,.office-front__glass img { position:absolute; display:block; pointer-events:none; }
 .office-front__glass { overflow:hidden; }.office-front__glass img { max-width:none; }

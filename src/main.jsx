@@ -3,20 +3,16 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { OfficeMaster } from './OfficeMaster';
 
+const asset = (name) => `${import.meta.env.BASE_URL}assets/${name}`;
+
 function App() {
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [itProgress, setItProgress] = useState(0);
-  const [officeFit, setOfficeFit] = useState({ scale: 1.29, centerY: 0 });
   useEffect(() => {
     const updateScrollProgress = () => {
       setScrollProgress(Math.min(window.scrollY / 820, 1));
       setItProgress(Math.max(0, Math.min((window.scrollY - 1050) / 520, 1)));
-      const officeHeight = document.querySelector('.office')?.offsetHeight || 821;
-      setOfficeFit({
-        scale: Math.min(1.29, (window.innerHeight - 24) / officeHeight),
-        centerY: (window.innerHeight - officeHeight) / 2 - 120,
-      });
     };
     updateScrollProgress();
     const handleScroll = () => {
@@ -40,20 +36,25 @@ function App() {
     return () => document.removeEventListener('click', clearOnOutsideClick);
   }, []);
 
-  const officeStyle = { '--scroll-progress': scrollProgress, '--it-progress': itProgress, '--office-fit-scale': officeFit.scale, '--office-center-y': `${officeFit.centerY}px` };
+  const officeStyle = { '--scroll-progress': scrollProgress, '--it-progress': itProgress };
 
   return <main className="page-shell">
     <header className="site-header">
       <a className="brand" href="#top" aria-label="Enternet — pradžia"><img src={`${import.meta.env.BASE_URL}assets/enternet-logo.svg`} alt="Enternet" /></a>
       <nav aria-label="Pagrindinė navigacija">
-        <button className="nav-link" type="button">Ką sprendžiame</button><button className="nav-link" type="button">Projektai</button><button className="nav-link" type="button">Komanda</button><button className="nav-link" type="button">Įžvalgos</button><button className="nav-link" type="button">Kontaktai</button>
-        <button className="contact-button" type="button">Susisiekti</button>
+        <button className="services-button" type="button"><img src={asset('nav-services-icon.svg')} alt="" />Paslaugos</button>
+        <div className="nav-links"><button className="nav-link" type="button">Ką sprendžiame</button><button className="nav-link" type="button">Projektai</button><button className="nav-link" type="button">Komanda</button><button className="nav-link" type="button">Įžvalgos</button><button className="nav-link" type="button">Kontaktai</button></div>
+        <button className="contact-button" type="button"><img src={asset('nav-phone.svg')} alt="" />Susisiekti</button>
       </nav>
     </header>
 
-    <section className="hero" id="top">
+    <section className="hero" id="top" style={{ '--hero-background': `url("${asset('hero-background.svg')}")` }}>
       <div className="hero-copy">
         <h1>Viena komanda <span>visai jūsų verslo<br />sistemai</span></h1>
+        <div className="hero-copy__content">
+          <p>Svetainė, e. prekyba, matomumas, reklama, duomenys, automatizavimas ir IT turi veikti kartu. Pradėkime nuo problemos, kurią norite išspręsti.</p>
+          <button className="hero-button" type="button">Sužinok daugiau <img src={asset('hero-arrow.svg')} alt="" /></button>
+        </div>
       </div>
       <div className="office-wrap">
         <div className="office" style={officeStyle} aria-label="Interaktyvus Enternet biuro planas">
